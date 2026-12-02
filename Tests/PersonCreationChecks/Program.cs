@@ -20,7 +20,7 @@ Database.Execute(WorkflowSchema.Sql);
 
 var admin = Database.ExecuteScalarInt("SELECT TOP 1 TaiKhoanID FROM TaiKhoan WHERE VaiTro='QuanTriVien' AND TrangThai='HoatDong'");
 if (admin == 0) throw new InvalidOperationException("Database test không có tài khoản quản trị đang hoạt động.");
-Session.Set(new TaiKhoan { TaiKhoanID = admin, VaiTro = "QuanTriVien" });
+Session.Set(new TaiKhoan { TaiKhoanID = admin, VaiTro = "QuanTriVien", TrangThai = "HoatDong" });
 var subjectId = Database.ExecuteScalarInt("SELECT TOP 1 MonHocID FROM MonHoc ORDER BY MonHocID");
 if (subjectId == 0) throw new InvalidOperationException("Database test không có môn học.");
 
@@ -121,9 +121,39 @@ try
 
     // Hai luồng tạo hợp lệ cơ bản.
     ExpectSuccess("Học viên đủ 18 tuổi không cần thông tin cha mẹ", Valid("HocVien"));
+    var freeStudent = Valid("HocVien");
+    freeStudent.LoaiHocVien = "TuDo";
+    freeStudent.LoaiGoi = "DongPhi";
+    ExpectSuccess("Học viên Tự do do Admin tạo không có VIP trung tâm", freeStudent, saved =>
+    {
+        if (saved.NguonTaiKhoan != "VangLai" || saved.LoaiGoi != "MienPhi")
+            throw new Exception("Nguồn tài khoản hoặc gói miễn phí không đúng.");
+    });
+    var centerStudent = Valid("HocVien");
+    var centerResult = Save(centerStudent);
+    if (!centerResult.Ok) Fail("Tạo học viên trung tâm để đổi loại", centerResult.Message);
+    else
+    {
+        centerStudent.TaiKhoanID = centerResult.Id;
+        centerStudent.LoaiHocVien = "TuDo";
+        centerStudent.LoaiGoi = "DongPhi";
+        var converted = Save(centerStudent, "");
+        var saved = service.LayChiTiet("HocVien", centerResult.Id);
+        if (!converted.Ok || saved?.NguonTaiKhoan != "VangLai" || saved.LoaiGoi != "MienPhi")
+            Fail("Chuyển học viên trung tâm sang Tự do", converted.Message);
+        else Pass("Chuyển học viên trung tâm sang Tự do");
+    }
     ExpectSuccess("Giáo viên có hồ sơ chuyên môn và môn phụ trách", Valid("GiaoVien"), saved =>
     {
         if (saved.HoSo.ContainsKey("TinhTrangCha")) throw new Exception("Hồ sơ giáo viên vẫn chứa trường cha mẹ.");
+    });
+    var teacherWithoutWorkplace = Valid("GiaoVien");
+    teacherWithoutWorkplace.HoSo["TruongHoc"] = "";
+    teacherWithoutWorkplace.HoSo["DonViCongTac"] = "";
+    ExpectSuccess("Giáo viên chưa khai trường tốt nghiệp và đơn vị công tác", teacherWithoutWorkplace, saved =>
+    {
+        if (saved.HoSo["TruongHoc"] != "" || saved.HoSo["DonViCongTac"] != "")
+            throw new Exception("Hai trường tùy chọn chưa được lưu đúng.");
     });
 
     // Trường tài khoản và hồ sơ cơ bản áp dụng cho cả hai vai trò.

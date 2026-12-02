@@ -272,6 +272,11 @@ public sealed class PersonManagementService
         {
             if (item.LoaiHocVien is not ("HocSinh" or "TuDo")) return (false, "Chọn loại học viên: Học sinh hoặc Tự do.", 0);
             if (item.LoaiGoi is not ("MienPhi" or "DongPhi")) return (false, "Gói học viên không hợp lệ.", 0);
+            if (item.TaiKhoanID == 0)
+            {
+                item.NguonTaiKhoan = item.LoaiHocVien == "TuDo" ? "VangLai" : "TrungTam";
+                if (item.LoaiHocVien == "TuDo") item.LoaiGoi = "MienPhi";
+            }
             if (item.NgaySinh is { } birth && (birth.Date > DateTime.Today || birth.Year < 1900))
                 return (false, "Ngày sinh phải nằm trong khoảng từ năm 1900 đến hôm nay.", 0);
         }
@@ -305,8 +310,9 @@ public sealed class PersonManagementService
                 {
                     using var profile = new SqlCommand(@"
                         INSERT INTO HocVien(TaiKhoanID,HoTen,SoDienThoai,NgaySinh,LoaiHocVien,LoaiGoi,NguonTaiKhoan)
-                        VALUES(@id,@name,@phone,@birth,@type,@package,N'TrungTam')", conn, tx);
+                        VALUES(@id,@name,@phone,@birth,@type,@package,@source)", conn, tx);
                     BindStudent(profile, id, item);
+                    profile.Parameters.AddWithValue("@source", item.NguonTaiKhoan);
                     profile.ExecuteNonQuery();
                 }
                 else
@@ -320,7 +326,7 @@ public sealed class PersonManagementService
             else
             {
                 using var find = new SqlCommand(@"
-                    SELECT tk.VaiTro, tk.TenDangNhap, hv.LoaiGoi FROM TaiKhoan tk
+                    SELECT tk.VaiTro, tk.TenDangNhap, hv.LoaiGoi, hv.NguonTaiKhoan FROM TaiKhoan tk
                     LEFT JOIN HocVien hv ON hv.TaiKhoanID=tk.TaiKhoanID WHERE tk.TaiKhoanID=@id", conn, tx);
                 find.Parameters.AddWithValue("@id", id);
                 using var reader = find.ExecuteReader();
@@ -331,7 +337,27 @@ public sealed class PersonManagementService
                     return (false, "Hồ sơ đã thay đổi hoặc không còn tồn tại. Hãy tải lại danh sách.", 0);
                 }
                 oldPackage = reader.IsDBNull(2) ? "MienPhi" : reader.GetString(2);
+                var currentSource = reader.IsDBNull(3) ? "TrungTam" : reader.GetString(3);
                 reader.Close();
+
+                if (item.VaiTro == "HocVien")
+                {
+                    item.NguonTaiKhoan = currentSource == "TrungTam" && item.LoaiHocVien == "TuDo"
+                        ? "VangLai" : currentSource;
+                    if (currentSource == "TrungTam" && item.LoaiHocVien == "TuDo")
+                    {
+                        using var classes = new SqlCommand(@"
+                            SELECT COUNT(*) FROM HocVien_Lop hl JOIN HocVien hv ON hv.HocVienID=hl.HocVienID
+                            WHERE hv.TaiKhoanID=@id", conn, tx);
+                        classes.Parameters.AddWithValue("@id", id);
+                        if (Convert.ToInt32(classes.ExecuteScalar()) > 0)
+                        {
+                            tx.Rollback();
+                            return (false, "Học viên đang có lớp trung tâm. Hãy rời các lớp trước khi chuyển sang Tự do.", 0);
+                        }
+                        item.LoaiGoi = "MienPhi";
+                    }
+                }
 
                 using var account = new SqlCommand(@"
                     UPDATE TaiKhoan SET Email=@email, TrangThai=@status
@@ -351,8 +377,9 @@ public sealed class PersonManagementService
                 {
                     using var profile = new SqlCommand(@"
                         UPDATE HocVien SET HoTen=@name,SoDienThoai=@phone,NgaySinh=@birth,
-                            LoaiHocVien=@type,LoaiGoi=@package WHERE TaiKhoanID=@id", conn, tx);
+                            LoaiHocVien=@type,LoaiGoi=@package,NguonTaiKhoan=@source WHERE TaiKhoanID=@id", conn, tx);
                     BindStudent(profile, id, item);
+                    profile.Parameters.AddWithValue("@source", item.NguonTaiKhoan);
                     if (profile.ExecuteNonQuery() != 1) throw new InvalidOperationException("Không tìm thấy hồ sơ học viên.");
                 }
                 else

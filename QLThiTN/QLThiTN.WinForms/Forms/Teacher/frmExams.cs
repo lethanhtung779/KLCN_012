@@ -90,6 +90,7 @@ public class frmExams : Form
 
         if (Session.IsGiaoVien)
         {
+            subtitle.Text = "Tạo, trộn và xem trước đề; quản trị viên kiểm duyệt trước khi đề hiển thị trên Web.";
             _btnDuyet.Text = "Xem các mã đề";
             _btnDotThi.Visible = false;
             _btnXoaDe.Visible = false;
@@ -98,7 +99,9 @@ public class frmExams : Form
         _tips.SetToolTip(btnTuDong, "Tạo nhanh một đề bằng cách lấy ngẫu nhiên câu hỏi trong ngân hàng.");
         _tips.SetToolTip(btnThuCong, "Tự chọn từng câu hỏi đưa vào đề.");
         _tips.SetToolTip(_btnTronDe, "Tạo các mã đề khác nhau từ đề đang chọn.");
-        _tips.SetToolTip(_btnDuyet, "Xem toàn bộ câu hỏi, đáp án và mã đề trước khi cho phép hiển thị trên Web.");
+        _tips.SetToolTip(_btnDuyet, Session.IsGiaoVien
+            ? "Xem trước câu hỏi, đáp án và mã đề; quản trị viên thực hiện bước duyệt."
+            : "Xem toàn bộ câu hỏi, đáp án và mã đề trước khi cho phép hiển thị trên Web.");
         _tips.SetToolTip(_btnDotThi, "Đặt thời gian mở, đóng và phạm vi thí sinh được làm đề.");
         _tips.SetToolTip(_btnGoiDe, "Chọn đề miễn phí cho mọi tài khoản hoặc chỉ dành cho tài khoản VIP.");
 
@@ -162,13 +165,21 @@ public class frmExams : Form
         headerDot.Controls.Add(btnDoiGoiDot, 1, 0);
         headerDot.Controls.Add(btnXemDiem, 2, 0);
         headerDot.Controls.Add(btnDongDot, 3, 0);
+        if (Session.IsGiaoVien)
+        {
+            btnDoiGoiDot.Visible = false;
+            btnDongDot.Visible = false;
+            headerDot.ColumnStyles[1].Width = 0;
+            headerDot.ColumnStyles[3].Width = 0;
+        }
 
         Ui.StyleGrid(_gridDot);
         _gridDot.ColumnHeadersHeight = 46;
         _gridDot.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
         _gridDot.Dock = DockStyle.Fill;
         _gridDot.DataError += (s, e) => { e.ThrowException = false; };
-        _gridDot.CellContentClick += (_, e) => DoiCongBoDiem(_gridDot, e, TaiDotThi);
+        if (Session.IsQuanTriVien)
+            _gridDot.CellContentClick += (_, e) => DoiCongBoDiem(_gridDot, e, TaiDotThi);
 
         var panelDot = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
         panelDot.Controls.Add(_gridDot);
@@ -217,7 +228,8 @@ public class frmExams : Form
             button.Margin = new Padding(0, 3, 8, 0);
             actionsTatCa.Controls.Add(button);
         }
-        btnThemTatCa.Visible = btnSuaTatCa.Visible = btnXoaTatCa.Visible = Session.IsQuanTriVien;
+        btnThemTatCa.Visible = btnSuaTatCa.Visible = btnXoaTatCa.Visible =
+            btnDoiGoiTatCa.Visible = btnDongTatCa.Visible = Session.IsQuanTriVien;
         headerTatCaDot.Controls.Add(_lblTatCaDot, 0, 0);
         headerTatCaDot.Controls.Add(actionsTatCa, 0, 1);
 
@@ -226,7 +238,8 @@ public class frmExams : Form
         _gridTatCaDot.ColumnHeadersHeight = 46;
         _gridTatCaDot.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
         _gridTatCaDot.DataError += (_, e) => { e.ThrowException = false; };
-        _gridTatCaDot.CellContentClick += (_, e) => DoiCongBoDiem(_gridTatCaDot, e, TaiTatCaDotThi);
+        if (Session.IsQuanTriVien)
+            _gridTatCaDot.CellContentClick += (_, e) => DoiCongBoDiem(_gridTatCaDot, e, TaiTatCaDotThi);
         _gridTatCaDot.SelectionChanged += (_, _) => { if (!_bindingAllSessions) TaiDeTuongUng(); };
         _gridTatCaDot.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) XemBangDiemTatCaDot(); };
         var panelTatCaDot = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
@@ -280,7 +293,10 @@ public class frmExams : Form
 
         Load += async (s, e) =>
         {
-            try { await Task.Run(_service.DongDotThiQuaHan); } catch { }
+            if (Session.IsQuanTriVien)
+            {
+                try { await Task.Run(_service.DongDotThiQuaHan); } catch { }
+            }
             if (!IsDisposed && !Disposing) TaiLai();
         };
     }
@@ -421,9 +437,16 @@ public class frmExams : Form
             if (result == DialogResult.Yes) MoManHinhTronDe();
             return;
         }
-        using var review = new frmExamReview(id);
-        review.ShowDialog(this);
-        TaiLai();
+        try
+        {
+            using var review = new frmExamReview(id);
+            review.ShowDialog(this);
+            TaiLai();
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            MessageBox.Show(this, ex.Message, "Không có quyền xem đề", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private async void TaiDotThi()
@@ -563,7 +586,10 @@ public class frmExams : Form
         if (grid.Columns.Contains("CongBoDiemSom"))
         {
             var publish = grid.Columns["CongBoDiemSom"]!;
-            publish.ToolTipText = "Bật: xem điểm ngay sau khi nộp. Tắt: chỉ xem điểm sau khi đợt thi đóng. Bấm checkbox để thay đổi.";
+            publish.ReadOnly = !Session.IsQuanTriVien;
+            publish.ToolTipText = Session.IsQuanTriVien
+                ? "Bật: xem điểm ngay sau khi nộp. Tắt: chỉ xem điểm sau khi đợt thi đóng. Bấm checkbox để thay đổi."
+                : "Bật: xem điểm ngay sau khi nộp. Tắt: chỉ xem điểm sau khi đợt thi đóng.";
             publish.DefaultCellStyle.BackColor = Color.FromArgb(235, 247, 255);
         }
 
@@ -645,12 +671,16 @@ public class frmExams : Form
         }
         else if (!daDuyet)
         {
-            next = "Cần làm tiếp: bấm 'Xem và duyệt' để đề được phép lên Web.";
+            next = Session.IsGiaoVien
+                ? "Đề đang chờ quản trị viên duyệt. Bạn có thể xem trước các mã đề."
+                : "Cần làm tiếp: bấm 'Xem và duyệt' để đề được phép lên Web.";
             color = Ui.Warning;
         }
         else if (soDotThi == 0)
         {
-            next = "Cần làm tiếp: bấm 'Tạo lịch thi' để thí sinh nhìn thấy và làm đề.";
+            next = Session.IsGiaoVien
+                ? "Đề đã duyệt; quản trị viên sẽ tạo lịch thi."
+                : "Cần làm tiếp: bấm 'Tạo lịch thi' để thí sinh nhìn thấy và làm đề.";
             color = Ui.Warning;
         }
         else
@@ -661,7 +691,8 @@ public class frmExams : Form
 
         _lblDeDangChon.Text = $"Đang chọn: {tenDe}  •  {next}";
         _lblDeDangChon.ForeColor = color;
-        _btnDuyet.Text = daDuyet ? "Xem nội dung đề" : "Xem và duyệt";
+        _btnDuyet.Text = Session.IsGiaoVien ? "Xem các mã đề"
+            : daDuyet ? "Xem nội dung đề" : "Xem và duyệt";
         _lblDot.Text = soDotThi == 0
             ? $"Lịch thi của '{tenDe}' — chưa có lịch"
             : $"Lịch thi của '{tenDe}' — {soDotThi} lịch";
@@ -868,8 +899,15 @@ public class frmExams : Form
             ? Convert.ToInt32(value)
             : 0;
         if (id == 0) { MessageBox.Show("Chưa có đề thi tương ứng để xem.", "Thông báo"); return; }
-        using var form = new frmExamReview(id);
-        form.ShowDialog(FindForm());
+        try
+        {
+            using var form = new frmExamReview(id);
+            form.ShowDialog(FindForm());
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            MessageBox.Show(this, ex.Message, "Không có quyền xem đề", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private void TaoDotThi()

@@ -47,7 +47,8 @@ public static class ProfileFields
         ForRole(role).Where(field => IsAlwaysRequired(field.Key)).ToArray();
 
     public static bool IsAlwaysRequired(string key) => key is not
-        ("GhiChu" or "HoTenNguoiGiamHo" or "QuanHeNguoiGiamHo" or "SdtNguoiGiamHo" or
+        ("GhiChu" or "TruongHoc" or "DonViCongTac" or
+         "HoTenNguoiGiamHo" or "QuanHeNguoiGiamHo" or "SdtNguoiGiamHo" or
          "TinhTrangCha" or "TinhTrangMe" or
          "HoTenCha" or "SdtCha" or "HoTenMe" or "SdtMe");
 }

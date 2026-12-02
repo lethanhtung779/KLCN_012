@@ -116,7 +116,7 @@ public sealed class frmPersonEdit : Form
             txtNguon.BackColor = Color.FromArgb(248, 249, 250);
             txtNguon.Text = taiKhoanId == 0
                 ? "Học viên trung tâm (Admin tạo mới)"
-                : (_record.NguonTaiKhoan == "TrungTam" ? "Học viên trung tâm" : "Học viên vãng lai (Web)");
+                : (_record.NguonTaiKhoan == "TrungTam" ? "Học viên trung tâm" : "Học viên tự do / vãng lai");
             AddInput(txtNguon, 24, 440);
 
             _package.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -144,7 +144,7 @@ public sealed class frmPersonEdit : Form
                         Color.FromArgb(245, 158, 11), 1, ButtonBorderStyle.Solid,
                         Color.FromArgb(245, 158, 11), 1, ButtonBorderStyle.Solid);
                 };
-                var lblBannerTitle = Ui.Label("⚠️ ĐÂY LÀ TÀI KHOẢN VÃNG LAI (ĐĂNG KÝ TỪ WEBSITE)", new Font(Ui.Small, FontStyle.Bold), Color.FromArgb(180, 83, 9));
+                var lblBannerTitle = Ui.Label("⚠️ ĐÂY LÀ TÀI KHOẢN TỰ DO / VÃNG LAI", new Font(Ui.Small, FontStyle.Bold), Color.FromArgb(180, 83, 9));
                 lblBannerTitle.Location = new Point(12, 8);
                 lblBannerTitle.AutoSize = true;
                 banner.Controls.Add(lblBannerTitle);
@@ -183,6 +183,25 @@ public sealed class frmPersonEdit : Form
                 note.Location = new Point(24, 492);
                 note.AutoSize = true;
                 scroll.Controls.Add(note);
+
+                void UpdateStudentAccess()
+                {
+                    var freeStudent = _studentType.SelectedIndex == 1;
+                    Text = taiKhoanId == 0
+                        ? (freeStudent ? "Thêm học viên tự do" : "Thêm học viên trung tâm")
+                        : (freeStudent ? "Sửa học viên tự do" : "Sửa học viên trung tâm");
+                    txtNguon.Text = freeStudent
+                        ? "Học viên tự do (không thuộc trung tâm)"
+                        : taiKhoanId == 0 ? "Học viên trung tâm (Admin tạo mới)" : "Học viên trung tâm";
+                    txtVip.Text = freeStudent ? "Miễn phí (không có VIP trung tâm)" : "VIP Trung tâm (Mặc định toàn quyền)";
+                    note.Text = freeStudent
+                        ? "Học viên tự do không có VIP trung tâm và không được xếp vào lớp trung tâm."
+                        : taiKhoanId == 0
+                            ? "Tài khoản do Admin tạo là học viên trung tâm, được xếp lớp học và tự động có VIP trung tâm mặc định (toàn quyền làm đề VIP)."
+                            : "Đây là tài khoản học viên trung tâm, được xếp lớp học và tự động có VIP trung tâm mặc định (toàn quyền làm đề VIP).";
+                }
+                _studentType.SelectedIndexChanged += (_, _) => UpdateStudentAccess();
+                UpdateStudentAccess();
 
                 var minorNote = Ui.Label("Dưới 18 tuổi: bắt buộc ít nhất một cha/mẹ; nếu cả hai đã mất, bắt buộc người giám hộ.",
                     Ui.Small, Ui.TextMuted);
@@ -313,7 +332,8 @@ public sealed class frmPersonEdit : Form
             "TrinhDoHocVan" when student => ["", "Lớp 10", "Lớp 11", "Lớp 12", "Đã tốt nghiệp THPT", "Trung cấp", "Cao đẳng", "Đại học", "Sau đại học"],
             "TrinhDoHocVan" => ["", "Cao đẳng", "Đại học", "Thạc sĩ", "Tiến sĩ", "Khác"],
             "BangCap" => ["", "Chưa có", "Tốt nghiệp THPT", "Trung cấp", "Cao đẳng", "Cử nhân", "Kỹ sư", "Thạc sĩ", "Tiến sĩ", "Chứng chỉ nghiệp vụ sư phạm", "Khác"],
-            "QuanHeLienHe" or "QuanHeNguoiGiamHo" => ["", "Anh/Chị/Em", "Ông/Bà", "Cô/Dì/Chú/Bác", "Vợ/Chồng", "Khác"],
+            "QuanHeLienHe" => ["", "Cha", "Mẹ", "Anh/Chị/Em", "Ông/Bà", "Cô/Dì/Chú/Bác", "Vợ/Chồng", "Khác"],
+            "QuanHeNguoiGiamHo" => ["", "Anh/Chị/Em", "Ông/Bà", "Cô/Dì/Chú/Bác", "Vợ/Chồng", "Khác"],
             _ => null
         };
         if (choices is null)
@@ -390,6 +410,8 @@ public sealed class frmPersonEdit : Form
         {
             _record.NgaySinh = _birth.Checked ? _birth.Value.Date : null;
             _record.LoaiHocVien = _studentType.SelectedIndex == 1 ? "TuDo" : "HocSinh";
+            if (_record.NguonTaiKhoan == "TrungTam" && _record.LoaiHocVien == "TuDo")
+                _record.NguonTaiKhoan = "VangLai";
             _record.LoaiGoi = _record.NguonTaiKhoan == "VangLai" && _package.SelectedIndex == 1
                 ? "DongPhi" : "MienPhi";
         }

@@ -16,8 +16,25 @@ public sealed class frmExamReview : Form
     private string? _approvalError;
     public frmExamReview(int examId, int? attemptId=null)
     {
-        Session.YeuCauQuanTriVien();
-        Text=attemptId.HasValue?"Chi tiết câu trả lời của thí sinh":"Xem các mã đề và duyệt đề";
+        Session.YeuCauQuanTriVienHoacGiaoVien();
+        if (Session.IsGiaoVien)
+        {
+            var allowed = attemptId.HasValue
+                ? Database.ExecuteScalarInt(@"
+                    SELECT COUNT(1) FROM BaiLam b
+                    JOIN DotThi dt ON dt.DotThiID=b.DotThiID
+                    JOIN DeThi d ON d.DeThiID=dt.DeThiID
+                    WHERE b.BaiLamID=@attempt AND EXISTS (
+                        SELECT 1 FROM GiaoVien_MonHoc gm WHERE gm.GiaoVienID=@teacher AND gm.MonHocID=d.MonHocID)",
+                    p => { p.AddWithValue("@attempt", attemptId.Value); p.AddWithValue("@teacher", Session.GiaoVienID); }) > 0
+                : Database.ExecuteScalarInt(@"
+                    SELECT COUNT(1) FROM DeThi d WHERE d.DeThiID=@exam AND EXISTS (
+                        SELECT 1 FROM GiaoVien_MonHoc gm WHERE gm.GiaoVienID=@teacher AND gm.MonHocID=d.MonHocID)",
+                    p => { p.AddWithValue("@exam", examId); p.AddWithValue("@teacher", Session.GiaoVienID); }) > 0;
+            if (!allowed)
+                throw new UnauthorizedAccessException("Bạn không được phân công giảng dạy môn học của đề thi này.");
+        }
+        Text=attemptId.HasValue?"Chi tiết câu trả lời của thí sinh":Session.IsGiaoVien?"Xem trước các mã đề":"Xem các mã đề và duyệt đề";
         Size=new Size(1100,800);StartPosition=FormStartPosition.CenterParent;
         _web.CreationProperties=new CoreWebView2CreationProperties{UserDataFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QLThiTN","WebView2")};
         var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=76,AutoScroll=true,Padding=new Padding(8,4,8,4)};
